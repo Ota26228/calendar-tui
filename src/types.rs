@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Event {
-    pub id: i32,
+    pub id: String,
     pub title: String,
     pub start_at: String,
     pub end_at: String,

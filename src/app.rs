@@ -4,7 +4,7 @@ use crate::types::Event;
 pub enum Mode {
     Normal,
     Input(InputField),
-    Edit(i32, InputField), // editing event id
+    Edit(String, InputField), // editing event id (Google event id)
 }
 
 pub enum InputField {

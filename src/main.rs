@@ -1,5 +1,6 @@
 mod api;
 mod app;
+mod oauth;
 mod types;
 mod ui;
 
@@ -20,7 +21,7 @@ enum ApiResult {
     Fetched(Vec<types::Event>),
     Added(types::Event),
     Updated(types::Event),
-    Deleted(i32),
+    Deleted(String),
     Error(String),
 }
 
@@ -74,7 +75,7 @@ fn main() -> anyhow::Result<()> {
     });
 
     let mut last_check: Option<DateTime<Local>> = None;
-    let mut notified_events: HashSet<i32> = HashSet::new();
+    let mut notified_events: HashSet<String> = HashSet::new();
 
     loop {
         terminal.draw(|f| ui::draw(f, &app))?;
@@ -113,6 +114,7 @@ fn main() -> anyhow::Result<()> {
                 if notified_events.contains(&event.id) {
                     continue;
                 }
+                let event_id = event.id.clone();
                 if let Ok(start_dt) = DateTime::parse_from_rfc3339(&event.start_at) {
                     let start_local = start_dt.with_timezone(&Local);
                     let notify_mins = if event.notify_minutes >= 0 { event.notify_minutes as i64 } else { 10 };
@@ -127,7 +129,7 @@ fn main() -> anyhow::Result<()> {
                             .arg(&title)
                             .arg(&body)
                             .spawn();
-                        notified_events.insert(event.id);
+                        notified_events.insert(event_id);
                     }
                 }
             }
@@ -223,7 +225,7 @@ fn main() -> anyhow::Result<()> {
                                 if matches!(app.focus_panel, Panel::EventList) {
                                     let data = app.selected_events()
                                         .get(app.selected_event_idx)
-                                        .map(|ev| (ev.id, ev.title.clone(), ev.start_at.clone(), ev.end_at.clone(), ev.description.clone(), ev.notify_minutes));
+                                        .map(|ev| (ev.id.clone(), ev.title.clone(), ev.start_at.clone(), ev.end_at.clone(), ev.description.clone(), ev.notify_minutes));
                                     if let Some((id, title, start_at, end_at, description, notify_minutes)) = data {
                                         app.input_title = title;
                                         app.input_start = app::utc_to_local_time(&start_at);
@@ -239,12 +241,12 @@ fn main() -> anyhow::Result<()> {
                                 if matches!(app.focus_panel, Panel::EventList) {
                                     let id = app.selected_events()
                                         .get(app.selected_event_idx)
-                                        .map(|e| e.id);
+                                        .map(|e| e.id.clone());
                                     if let Some(id) = id {
                                         app.status = String::from("loading...");
                                         let tx_clone = tx.clone();
                                         thread::spawn(move || {
-                                            match api::delete_event(id) {
+                                            match api::delete_event(&id) {
                                                 Ok(_) => { let _ = tx_clone.send(ApiResult::Deleted(id)); }
                                                 Err(e) => { let _ = tx_clone.send(ApiResult::Error(e.to_string())); }
                                             }
@@ -272,7 +274,7 @@ fn main() -> anyhow::Result<()> {
                                 KeyCode::Esc => app.mode = Mode::Normal,
                                 KeyCode::Tab | KeyCode::Enter => {
                                     app.mode = if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         Mode::Edit(id, InputField::StartTime)
                                     } else {
                                         Mode::Input(InputField::StartTime)
@@ -286,7 +288,7 @@ fn main() -> anyhow::Result<()> {
                                 KeyCode::Esc => app.mode = Mode::Normal,
                                 KeyCode::Tab | KeyCode::Enter => {
                                     app.mode = if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         Mode::Edit(id, InputField::EndTime)
                                     } else {
                                         Mode::Input(InputField::EndTime)
@@ -315,7 +317,7 @@ fn main() -> anyhow::Result<()> {
                                 KeyCode::Esc => app.mode = Mode::Normal,
                                 KeyCode::Tab | KeyCode::Enter => {
                                     app.mode = if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         Mode::Edit(id, InputField::Description)
                                     } else {
                                         Mode::Input(InputField::Description)
@@ -344,7 +346,7 @@ fn main() -> anyhow::Result<()> {
                                 KeyCode::Esc => app.mode = Mode::Normal,
                                 KeyCode::Tab | KeyCode::Enter => {
                                     app.mode = if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         Mode::Edit(id, InputField::NotifyMinutes)
                                     } else {
                                         Mode::Input(InputField::NotifyMinutes)
@@ -358,7 +360,7 @@ fn main() -> anyhow::Result<()> {
                                 KeyCode::Esc => app.mode = Mode::Normal,
                                 KeyCode::Tab => {
                                     app.mode = if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         Mode::Edit(id, InputField::Title)
                                     } else {
                                         Mode::Input(InputField::Title)
@@ -388,7 +390,7 @@ fn main() -> anyhow::Result<()> {
                                     let tx_clone = tx.clone();
 
                                     if is_edit {
-                                        let id = if let Mode::Edit(id, _) = app.mode { id } else { 0 };
+                                        let id = if let Mode::Edit(id, _) = &app.mode { id.clone() } else { String::new() };
                                         let payload = UpdateEvent {
                                             title: app.input_title.clone(),
                                             start_at: start_at.clone(),
@@ -397,7 +399,7 @@ fn main() -> anyhow::Result<()> {
                                             notify_minutes: notify_mins,
                                         };
                                         thread::spawn(move || {
-                                            match api::update_event(id, &payload) {
+                                            match api::update_event(&id, &payload) {
                                                 Ok(updated) => { let _ = tx_clone.send(ApiResult::Updated(updated)); }
                                                 Err(e) => { let _ = tx_clone.send(ApiResult::Error(e.to_string())); }
                                             }
