@@ -68,22 +68,34 @@ fn enc(s: &str) -> String {
     s.replace('%', "%25").replace(':', "%3A").replace('/', "%2F")
 }
 
-/// Returns a usable access token, running the interactive flow on first use.
+/// Returns a usable access token. Uses the cached refresh token when valid;
+/// if the refresh fails (expired/revoked token → invalid_grant), the stale
+/// token is discarded and the interactive flow is run again (self-healing).
 pub fn access_token() -> Result<String> {
     let client = load_client()?;
     if let Some(rt) = load_refresh_token() {
-        let resp: TokenResponse = ureq::post(TOKEN_URL)
-            .send_form([
-                ("client_id", client.client_id.as_str()),
-                ("client_secret", client.client_secret.as_str()),
-                ("refresh_token", rt.as_str()),
-                ("grant_type", "refresh_token"),
-            ])?
-            .body_mut()
-            .read_json()?;
-        return Ok(resp.access_token);
+        match refresh(&client, &rt) {
+            Ok(token) => return Ok(token),
+            Err(_) => {
+                // refresh token no longer valid → drop it and re-authorize
+                let _ = token_path().map(std::fs::remove_file);
+            }
+        }
     }
     authorize(&client)
+}
+
+fn refresh(client: &Client, rt: &str) -> Result<String> {
+    let resp: TokenResponse = ureq::post(TOKEN_URL)
+        .send_form([
+            ("client_id", client.client_id.as_str()),
+            ("client_secret", client.client_secret.as_str()),
+            ("refresh_token", rt),
+            ("grant_type", "refresh_token"),
+        ])?
+        .body_mut()
+        .read_json()?;
+    Ok(resp.access_token)
 }
 
 fn authorize(client: &Client) -> Result<String> {
